@@ -353,7 +353,7 @@ impl ClientShellState {
             .unwrap_or_else(|| "workspace".to_owned());
         self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
             title: "new session",
-            input: TextEditor::new(&suggested_name, true),
+            input: TextEditor::default(),
             target: ClientRenameTarget::NewWorkspace {
                 source_workspace_id,
                 cwd,
