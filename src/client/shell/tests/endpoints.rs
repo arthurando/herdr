@@ -3788,7 +3788,10 @@ fn new_session_shortcut_requires_name_confirmation_and_cancel_creates_nothing() 
         &mut outcome,
     );
     assert!(outcome.actions.is_empty());
-    assert!(state.overlay.is_some());
+    assert!(matches!(
+        state.overlay.as_ref(),
+        Some(ClientShellOverlay::Rename(rename)) if rename.input.is_empty()
+    ));
     assert!(state.handle_input_bytes(b"\x1b").actions.is_empty());
     assert!(state.overlay.is_none());
     state.record_binding(

@@ -182,7 +182,10 @@ try:
         prompted = cli('workspace', 'list')
         assert prompted == before, 'the naming popup must not create a session'
         popup = capture('name-popup')
-        assert any('new session' in line for line in popup), 'name popup is absent'
+        title_row = next((y for y, line in enumerate(popup) if 'new session' in line), None)
+        assert title_row is not None, 'name popup is absent'
+        popup_left = (columns - 56) // 2
+        assert not popup[title_row + 2][popup_left + 1:popup_left + 55].strip(), 'new session name must start empty'
         proc.write('\x1b')
         time.sleep(.5)
         assert cli('workspace', 'list') == before, 'cancel must not create a session'

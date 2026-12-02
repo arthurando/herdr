@@ -212,8 +212,9 @@ focused pane stays in the main card and changes as focus moves.
 
 The expanded machine row owns its (+) hit area. The click retains one endpoint
 intent until the runtime finishes its existing activation fence. The active
-machine then opens the same required naming prompt as the keyboard shortcut.
-Confirm creates the session; cancel creates nothing. The legacy optional-name
+machine then opens the same naming prompt as the keyboard shortcut. The name field starts empty.
+Confirm creates the session. Confirming an empty field uses the folder-derived name.
+Cancel creates nothing. The legacy optional-name
 setting cannot bypass this client prompt. A failed or superseded activation cancels the intent. Offline machines
 show the existing unavailable notice. No endpoint protocol fields change.
 
