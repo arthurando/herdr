@@ -31,7 +31,6 @@ struct Host {
     cpu_percent: Option<f64>,
     memory_used_bytes: Option<u64>,
     memory_total_bytes: Option<u64>,
-    load1: Option<f64>,
     cpu_count: Option<u32>,
 }
 #[derive(Debug, Deserialize)]
@@ -250,34 +249,30 @@ impl MonitorPanel {
                 continue;
             };
             lines.push(Line::Bar("CPU", percent(host.cpu_percent)));
+            let total = host.memory_total_bytes.filter(|total| *total > 0);
             let memory = host
                 .memory_used_bytes
-                .zip(host.memory_total_bytes)
-                .filter(|(used, total)| *total > 0 && used <= total);
+                .zip(total)
+                .filter(|(used, total)| used <= total);
             lines.push(Line::Bar(
                 "RAM",
                 memory.map(|(used, total)| used as f64 / total as f64 * 100.0),
             ));
-            if let Some((used, total)) = memory {
+            if let Some((used, _)) = memory {
                 lines.push(Line::Detail(format!(
-                    "{:.1} / {:.1} GiB",
-                    used as f64 / 1_073_741_824.0,
-                    total as f64 / 1_073_741_824.0
+                    "{:.1} GiB used",
+                    used as f64 / 1_073_741_824.0
                 )));
             }
-            if !matches!(id, "sid-vm" | "omen") {
-                let load = host
-                    .load1
-                    .filter(|n| n.is_finite() && *n >= 0.0)
-                    .map(|n| format!("{n:.2}"))
-                    .unwrap_or_else(|| "?".into());
-                let cores = host
-                    .cpu_count
-                    .filter(|n| *n > 0)
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| "?".into());
-                lines.push(Line::Detail(format!("Load {load} / {cores} CPU")));
-            }
+            let cores = host
+                .cpu_count
+                .filter(|n| *n > 0)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "?".into());
+            let capacity = total
+                .map(|bytes| format!("{:.1}", bytes as f64 / 1_073_741_824.0))
+                .unwrap_or_else(|| "?".into());
+            lines.push(Line::Detail(format!("{cores} CPU {capacity}GiB")));
         }
         let temporary = &snapshot.temporary;
         lines.push(Line::Rule);
@@ -496,7 +491,12 @@ pub(super) fn render(
                 let value = value
                     .map(|v| format!("{v:.0}%"))
                     .unwrap_or_else(|| "?".into());
-                render::put_right_text(buffer, inner, y, &value, Style::default().fg(palette.text));
+                let text_style = Style::default().fg(palette.text);
+                if width > 0 {
+                    render::put_text(buffer, inner.x + 5 + width, y, 4, &value, text_style);
+                } else {
+                    render::put_right_text(buffer, inner, y, &value, text_style);
+                }
             }
         }
     }
@@ -577,12 +577,12 @@ mod tests {
         assert!(text.contains("none active"));
     }
     #[test]
-    fn monitor_omen_and_vgn_render_metrics_with_load_only_for_vgn() {
+    fn monitor_omen_and_vgn_render_metrics_and_hardware_capacity() {
         let mut value = sample();
         let timestamp = value["generated_at"].clone();
         value["hosts"] = serde_json::json!([
             {"id":"omen","status":"ok","sampled_at":timestamp,"cpu_percent":27.0,
-             "memory_used_bytes":2147483648u64,"memory_total_bytes":8589934592u64},
+             "memory_used_bytes":2147483648u64,"memory_total_bytes":8589934592u64,"cpu_count":32},
             {"id":"vgn-cloud01","status":"ok","sampled_at":timestamp,"cpu_percent":44.0,
              "memory_used_bytes":4294967296u64,"memory_total_bytes":8589934592u64,"load1":1.25,"cpu_count":4},
         ]);
@@ -591,16 +591,20 @@ mod tests {
             Line::Text("Omen".into(), true),
             Line::Bar("CPU", Some(27.0)),
             Line::Bar("RAM", Some(25.0)),
-            Line::Detail("2.0 / 8.0 GiB".into()),
-            Line::Rule,
+            Line::Detail("2.0 GiB used".into()),
+            Line::Detail("32 CPU 8.0GiB".into()),
         ]));
         assert!(lines.windows(5).any(|rows| rows == [
             Line::Text("VPS VGN Hel".into(), true),
             Line::Bar("CPU", Some(44.0)),
             Line::Bar("RAM", Some(50.0)),
-            Line::Detail("4.0 / 8.0 GiB".into()),
-            Line::Detail("Load 1.25 / 4 CPU".into()),
+            Line::Detail("4.0 GiB used".into()),
+            Line::Detail("4 CPU 8.0GiB".into()),
         ]));
+        let mut unknown = sample();
+        unknown["hosts"][0]["memory_used_bytes"] = serde_json::Value::Null;
+        unknown["hosts"][0]["memory_total_bytes"] = serde_json::Value::Null;
+        assert!(texts(&panel(unknown)).contains("4 CPU ?GiB"));
     }
     #[test]
     fn monitor_stale_and_failed_sources_suppress_healthy_bars() {
@@ -737,6 +741,29 @@ mod tests {
                 .collect::<String>(),
             "100%"
         );
+    }
+    #[test]
+    fn monitor_percentages_start_one_cell_after_the_track() {
+        let area = Rect::new(0, 0, 23, 40);
+        let palette = Palette::catppuccin();
+        for (percent, expected) in [(0.0, "0%  "), (10.0, "10% "), (100.0, "100%")] {
+            let mut value = sample();
+            value["hosts"][0]["cpu_percent"] = percent.into();
+            let p = panel(value);
+            let cpu_y = 1
+                + p.lines()
+                    .iter()
+                    .position(|line| matches!(line, Line::Bar("CPU", _)))
+                    .unwrap() as u16;
+            let mut buffer = Buffer::empty(area);
+            render(&mut buffer, area, &p, &palette, &mut ShellHitMap::default());
+            assert_eq!(buffer[(17, cpu_y)].bg, ratatui::style::Color::Reset);
+            assert_eq!(buffer[(17, cpu_y)].symbol(), " ");
+            let value_field = (18..22)
+                .map(|col| buffer[(col, cpu_y)].symbol())
+                .collect::<String>();
+            assert_eq!(value_field, expected);
+        }
     }
     #[test]
     fn monitor_decode_bounds_and_clock_validation() {
