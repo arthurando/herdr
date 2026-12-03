@@ -248,14 +248,16 @@ reader checks at two-second intervals; render uses only cached typed data.
 The reader limits each file to 256 KiB and 32 temporary resources. A missing,
 invalid or stale source cannot appear as fresh zero utilization or empty inventory.
 
-Host CPU is the collector's interval percent. Memory shows used and total RAM
-together in GiB. Every host shows its logical CPU count. Temporary inventory errors
+Host CPU is the collector's interval percent. The RAM bar shows used memory as a
+percentage of total RAM. The disk detail shows OS or root volume usage and
+capacity in decimal GB, with shorter labels in narrow sidebars. Every host shows
+its logical CPU count. Temporary inventory errors
 remain visible. Rented CPU displays its server count and the longest elapsed time
 across those servers. A zero-server inventory displays count 0 and no elapsed time;
 an unknown worker age makes the longest elapsed time unknown. RunPod runtime is up.
 Unknown temporary usage displays "usage unavailable"; unknown elapsed values display unknown.
 The percentage starts one cell after the track. At 100%, the fill reaches the end of the track.
-Host dividers and right-aligned RAM and CPU details separate each source.
+Host dividers and right-aligned disk and CPU details separate each source.
 Stopped rented CPU remains
 visible because the rental still exists; stopped RunPod is excluded.
 
