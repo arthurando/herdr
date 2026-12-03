@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const MAX_BYTES: u64 = 256 * 1024;
-const HOSTS: [(&str, &str); 3] = [
+const HOSTS: [(&str, &str); 5] = [
+    ("omen", "Omen"),
     ("sid-vm", "Sid VM"),
     ("helsinki", "VPS Helsinki"),
     ("singapore", "VPS Singapore"),
+    ("vgn-cloud01", "VPS VGN Hel"),
 ];
 
 #[derive(Debug, Deserialize)]
@@ -263,7 +265,7 @@ impl MonitorPanel {
                     total as f64 / 1_073_741_824.0
                 )));
             }
-            if id != "sid-vm" {
+            if !matches!(id, "sid-vm" | "omen") {
                 let load = host
                     .load1
                     .filter(|n| n.is_finite() && *n >= 0.0)
@@ -470,7 +472,8 @@ pub(super) fn render(
             }
             Line::Bar(label, value) => {
                 render::put_text(buffer, inner.x, y, inner.width.min(3), label, muted);
-                let width = inner.width.saturating_sub(11);
+                // Three label cells, two gaps, and four cells for "100%".
+                let width = inner.width.saturating_sub(9);
                 let color = match value {
                     Some(v) if *v >= 90.0 => palette.red,
                     Some(v) if *v >= 70.0 => palette.yellow,
@@ -482,11 +485,11 @@ pub(super) fn render(
                         .unwrap_or(0);
                     for column in 0..width {
                         buffer[(inner.x + 4 + column, y)]
-                            .set_symbol(if column < fill { "█" } else { "░" })
-                            .set_style(Style::default().fg(if column < fill {
+                            .set_symbol(" ")
+                            .set_style(Style::default().bg(if column < fill {
                                 color
                             } else {
-                                palette.surface_dim
+                                palette.surface1
                             }));
                     }
                 }
@@ -568,8 +571,36 @@ mod tests {
         let text = texts(&panel);
         assert!(text.contains("VPS Helsinki"));
         assert!(text.contains("VPS Singapore"));
+        assert!(text.contains("Omen"));
+        assert!(text.contains("VPS VGN Hel"));
         assert!(!text.contains("Local"));
         assert!(text.contains("none active"));
+    }
+    #[test]
+    fn monitor_omen_and_vgn_render_metrics_with_load_only_for_vgn() {
+        let mut value = sample();
+        let timestamp = value["generated_at"].clone();
+        value["hosts"] = serde_json::json!([
+            {"id":"omen","status":"ok","sampled_at":timestamp,"cpu_percent":27.0,
+             "memory_used_bytes":2147483648u64,"memory_total_bytes":8589934592u64},
+            {"id":"vgn-cloud01","status":"ok","sampled_at":timestamp,"cpu_percent":44.0,
+             "memory_used_bytes":4294967296u64,"memory_total_bytes":8589934592u64,"load1":1.25,"cpu_count":4},
+        ]);
+        let lines = panel(value).lines();
+        assert!(lines.windows(5).any(|rows| rows == [
+            Line::Text("Omen".into(), true),
+            Line::Bar("CPU", Some(27.0)),
+            Line::Bar("RAM", Some(25.0)),
+            Line::Detail("2.0 / 8.0 GiB".into()),
+            Line::Rule,
+        ]));
+        assert!(lines.windows(5).any(|rows| rows == [
+            Line::Text("VPS VGN Hel".into(), true),
+            Line::Bar("CPU", Some(44.0)),
+            Line::Bar("RAM", Some(50.0)),
+            Line::Detail("4.0 / 8.0 GiB".into()),
+            Line::Detail("Load 1.25 / 4 CPU".into()),
+        ]));
     }
     #[test]
     fn monitor_stale_and_failed_sources_suppress_healthy_bars() {
@@ -669,24 +700,43 @@ mod tests {
                 .iter()
                 .filter(|line| matches!(line, Line::Rule))
                 .count(),
-            4
+            HOSTS.len() + 1
         );
         assert!(texts(&p).contains("usage unavailable"));
         assert!(!p.lines().contains(&Line::Bar("CPU", None)));
-        let area = Rect::new(0, 0, 36, 36);
+    }
+    #[test]
+    fn monitor_bar_fills_the_track_at_full_percent_and_half_at_fifty() {
+        let mut value = sample();
+        value["hosts"][0]["cpu_percent"] = 100.0.into();
+        value["hosts"][0]["memory_used_bytes"] = 4294967296u64.into();
+        let p = panel(value);
+        let area = Rect::new(0, 0, 23, 40);
         let mut buffer = Buffer::empty(area);
-        render(
-            &mut buffer,
-            area,
-            &p,
-            &Palette::catppuccin(),
-            &mut ShellHitMap::default(),
+        let palette = Palette::catppuccin();
+        render(&mut buffer, area, &p, &palette, &mut ShellHitMap::default());
+
+        let cpu_y = 1
+            + p.lines()
+                .iter()
+                .position(|line| matches!(line, Line::Bar("CPU", Some(100.0))))
+                .unwrap() as u16;
+        let ram_y = cpu_y + 1;
+        let colors = |row| (5..17).map(|col| buffer[(col, row)].bg).collect::<Vec<_>>();
+        let half_track = [palette.teal; 6]
+            .into_iter()
+            .chain([palette.surface1; 6])
+            .collect::<Vec<_>>();
+        assert_eq!(colors(cpu_y), [palette.red; 12]);
+        assert_eq!(colors(ram_y), half_track);
+        assert_eq!(buffer[(17, cpu_y)].bg, ratatui::style::Color::Reset);
+        assert_eq!(buffer[(17, cpu_y)].symbol(), " ");
+        assert_eq!(
+            (18..22)
+                .map(|col| buffer[(col, cpu_y)].symbol())
+                .collect::<String>(),
+            "100%"
         );
-        let symbols: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
-        // At 36 columns the inner area leaves 23 adjacent cells for each bar.
-        assert!(symbols.contains("████████░░░░░░░░░░░░░░░"));
-        assert!(!symbols.contains('\u{25aa}'));
-        assert!(!symbols.contains('\u{25ab}'));
     }
     #[test]
     fn monitor_decode_bounds_and_clock_validation() {

@@ -242,7 +242,7 @@ its own wheel scroll when space is limited; Archive and Menu remain accessible.
 The external collector owns `%LOCALAPPDATA%/herdr/monitor/snapshot.json`.
 `HERDR_MONITOR_FILE` overrides the path for isolated checks. The version 1 JSON
 contains generated_at, poll_seconds, hosts and temporary resource inventory.
-Only Sid VM, VPS Helsinki and VPS Singapore appear. The consumer has no provider
+Omen, Sid VM, VPS Helsinki, VPS Singapore and VPS VGN Hel appear. The consumer has no provider
 credentials, network calls or server protocol changes. A bounded background
 reader checks at two-second intervals; render uses only cached typed data.
 The reader limits each file to 256 KiB and 32 temporary resources. A missing,
@@ -254,7 +254,8 @@ remain visible. Rented CPU displays its server count and the longest elapsed tim
 across those servers. A zero-server inventory displays count 0 and no elapsed time;
 an unknown worker age makes the longest elapsed time unknown. RunPod runtime is up.
 Unknown temporary usage displays "usage unavailable"; unknown elapsed values display unknown.
-Inset metric rows use small separated square segments within a visible battery track.
+Metric bars use the space between the label and percentage. At 100%, the fill reaches
+the end of the track, one cell before the percentage field.
 Host dividers and right-aligned capacity/load details separate each source.
 Stopped rented CPU remains
 visible because the rental still exists; stopped RunPod is excluded.
