@@ -36,7 +36,7 @@ def cli(*args):
     if r.returncode:
         raise RuntimeError(str(args) + ': ' + r.stdout + r.stderr)
     return r.stdout
-columns, rows = (100, 42) if mode == 'monitor' else (100, 28)
+columns, rows = (100, 50) if mode == 'monitor' else (100, 28)
 if '--dimensions' in sys.argv:
     columns, rows = map(int, sys.argv[sys.argv.index('--dimensions') + 1].split('x'))
 screen = pyte.Screen(columns, rows)
@@ -156,8 +156,8 @@ try:
             time.sleep(2.5)
         click_monitor()
         expanded = capture('monitor-expanded')
-        for label in ['Sid VM', 'VPS Helsinki', 'VPS Singapore', 'Temporary compute']:
-            assert any(label in line for line in expanded), label + ' absent'
+        for label in ['Omen', 'Sid VM', 'VPS Helsinki', 'VPS Singapore', 'VPS VGN Hel', 'Temporary compute']:
+            assert any(line[:24].strip() == label for line in expanded), label + ' absent'
         assert any('RAM' in line for line in expanded), 'real RAM bars absent'
         assert 'menu' in expanded[y] and 'Monitor' in expanded[y], 'footer lost'
         click_monitor()
