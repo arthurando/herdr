@@ -248,8 +248,8 @@ reader checks at two-second intervals; render uses only cached typed data.
 The reader limits each file to 256 KiB and 32 temporary resources. A missing,
 invalid or stale source cannot appear as fresh zero utilization or empty inventory.
 
-Host CPU is the collector's interval percent. Memory uses bytes and displays GiB.
-VPS load is the one-minute load alongside CPU count. Temporary inventory errors
+Host CPU is the collector's interval percent. Memory shows used GiB. Every host
+shows logical CPU count and total RAM in GiB. Temporary inventory errors
 remain visible. Rented CPU displays its server count and the longest elapsed time
 across those servers. A zero-server inventory displays count 0 and no elapsed time;
 an unknown worker age makes the longest elapsed time unknown. RunPod runtime is up.
