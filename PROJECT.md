@@ -254,8 +254,7 @@ remain visible. Rented CPU displays its server count and the longest elapsed tim
 across those servers. A zero-server inventory displays count 0 and no elapsed time;
 an unknown worker age makes the longest elapsed time unknown. RunPod runtime is up.
 Unknown temporary usage displays "usage unavailable"; unknown elapsed values display unknown.
-Metric bars use the space between the label and percentage. At 100%, the fill reaches
-the end of the track, one cell before the percentage field.
+The percentage starts one cell after the track. At 100%, the fill reaches the end of the track.
 Host dividers and right-aligned capacity/load details separate each source.
 Stopped rented CPU remains
 visible because the rental still exists; stopped RunPod is excluded.

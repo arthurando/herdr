@@ -496,7 +496,12 @@ pub(super) fn render(
                 let value = value
                     .map(|v| format!("{v:.0}%"))
                     .unwrap_or_else(|| "?".into());
-                render::put_right_text(buffer, inner, y, &value, Style::default().fg(palette.text));
+                let text_style = Style::default().fg(palette.text);
+                if width > 0 {
+                    render::put_text(buffer, inner.x + 5 + width, y, 4, &value, text_style);
+                } else {
+                    render::put_right_text(buffer, inner, y, &value, text_style);
+                }
             }
         }
     }
@@ -737,6 +742,29 @@ mod tests {
                 .collect::<String>(),
             "100%"
         );
+    }
+    #[test]
+    fn monitor_percentages_start_one_cell_after_the_track() {
+        let area = Rect::new(0, 0, 23, 40);
+        let palette = Palette::catppuccin();
+        for (percent, expected) in [(0.0, "0%  "), (10.0, "10% "), (100.0, "100%")] {
+            let mut value = sample();
+            value["hosts"][0]["cpu_percent"] = percent.into();
+            let p = panel(value);
+            let cpu_y = 1
+                + p.lines()
+                    .iter()
+                    .position(|line| matches!(line, Line::Bar("CPU", _)))
+                    .unwrap() as u16;
+            let mut buffer = Buffer::empty(area);
+            render(&mut buffer, area, &p, &palette, &mut ShellHitMap::default());
+            assert_eq!(buffer[(17, cpu_y)].bg, ratatui::style::Color::Reset);
+            assert_eq!(buffer[(17, cpu_y)].symbol(), " ");
+            let value_field = (18..22)
+                .map(|col| buffer[(col, cpu_y)].symbol())
+                .collect::<String>();
+            assert_eq!(value_field, expected);
+        }
     }
     #[test]
     fn monitor_decode_bounds_and_clock_validation() {
