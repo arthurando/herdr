@@ -258,21 +258,20 @@ impl MonitorPanel {
                 "RAM",
                 memory.map(|(used, total)| used as f64 / total as f64 * 100.0),
             ));
-            if let Some((used, _)) = memory {
-                lines.push(Line::Detail(format!(
-                    "{:.1} GiB used",
-                    used as f64 / 1_073_741_824.0
-                )));
-            }
+            let gibibytes = |bytes: Option<u64>| {
+                bytes
+                    .map(|bytes| format!("{:.1}", bytes as f64 / 1_073_741_824.0))
+                    .unwrap_or_else(|| "?".into())
+            };
+            let used = gibibytes(memory.map(|(used, _)| used));
+            let total = gibibytes(total);
+            lines.push(Line::Detail(format!("{used} / {total} GiB")));
             let cores = host
                 .cpu_count
                 .filter(|n| *n > 0)
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "?".into());
-            let capacity = total
-                .map(|bytes| format!("{:.1}", bytes as f64 / 1_073_741_824.0))
-                .unwrap_or_else(|| "?".into());
-            lines.push(Line::Detail(format!("{cores} CPU {capacity}GiB")));
+            lines.push(Line::Detail(format!("{cores} CPU")));
         }
         let temporary = &snapshot.temporary;
         lines.push(Line::Rule);
@@ -577,7 +576,7 @@ mod tests {
         assert!(text.contains("none active"));
     }
     #[test]
-    fn monitor_omen_and_vgn_render_metrics_and_hardware_capacity() {
+    fn monitor_omen_and_vgn_render_ram_used_and_total_with_cpu_count() {
         let mut value = sample();
         let timestamp = value["generated_at"].clone();
         value["hosts"] = serde_json::json!([
@@ -591,20 +590,36 @@ mod tests {
             Line::Text("Omen".into(), true),
             Line::Bar("CPU", Some(27.0)),
             Line::Bar("RAM", Some(25.0)),
-            Line::Detail("2.0 GiB used".into()),
-            Line::Detail("32 CPU 8.0GiB".into()),
+            Line::Detail("2.0 / 8.0 GiB".into()),
+            Line::Detail("32 CPU".into()),
         ]));
         assert!(lines.windows(5).any(|rows| rows == [
             Line::Text("VPS VGN Hel".into(), true),
             Line::Bar("CPU", Some(44.0)),
             Line::Bar("RAM", Some(50.0)),
-            Line::Detail("4.0 GiB used".into()),
-            Line::Detail("4 CPU 8.0GiB".into()),
+            Line::Detail("4.0 / 8.0 GiB".into()),
+            Line::Detail("4 CPU".into()),
         ]));
-        let mut unknown = sample();
-        unknown["hosts"][0]["memory_used_bytes"] = serde_json::Value::Null;
-        unknown["hosts"][0]["memory_total_bytes"] = serde_json::Value::Null;
-        assert!(texts(&panel(unknown)).contains("4 CPU ?GiB"));
+    }
+    #[test]
+    fn monitor_memory_keeps_known_total_when_usage_is_unavailable() {
+        for (used, total, detail) in [
+            (None, Some(8589934592u64), "? / 8.0 GiB"),
+            (Some(8589934593u64), Some(8589934592), "? / 8.0 GiB"),
+            (Some(4294967296), None, "? / ? GiB"),
+            (Some(0), Some(0), "? / ? GiB"),
+        ] {
+            let mut value = sample();
+            value["hosts"][0]["memory_used_bytes"] = used.into();
+            value["hosts"][0]["memory_total_bytes"] = total.into();
+            value["hosts"][0]["cpu_count"] = serde_json::Value::Null;
+            let lines = panel(value).lines();
+            assert!(lines.windows(3).any(|rows| rows == [
+                Line::Bar("RAM", None),
+                Line::Detail(detail.into()),
+                Line::Detail("? CPU".into()),
+            ]));
+        }
     }
     #[test]
     fn monitor_stale_and_failed_sources_suppress_healthy_bars() {
