@@ -15,18 +15,29 @@ const decision = [
 
 const textOf = row => row.spans.map(span => span.text).join('');
 
-test('frames the user prompt on the right with distinct Dracula inks, then shows the reply on the left', () => {
+test('shows the unframed user prompt on the right and a reply bullet on the left', () => {
   const columns = 70;
   const rows = layout([
     { role: 'user', text: 'Show the pane.', time: '15:41' },
     { role: 'assistant', text: 'Here is the pane.' },
   ], columns);
-  assert.match(textOf(rows[0]), /^╭─ 15:41 ─+╮$/);
-  assert.equal(rows[0].x + cellWidth(textOf(rows[0])), columns - 1);
-  assert.equal(rows[0].spans[0].color, '#50fa7b');
-  assert.equal(rows[1].spans[1].color, '#bd93f9');
+  assert.equal(textOf(rows[0]), '15:41');
+  assert.equal(textOf(rows[1]), 'Show the pane.');
+  assert.equal(rows[1].x + cellWidth(textOf(rows[1])), columns - 1);
+  assert.equal(rows[1].spans[0].color, '#bd93f9');
   assert.equal(rows.at(-1).x, 1);
-  assert.equal(rows.at(-1).spans[0].color, '#f8f8f2');
+  assert.equal(textOf(rows.at(-1)), '• Here is the pane.');
+  assert.equal(rows.at(-1).spans[1].color, '#f8f8f2');
+});
+
+test('aligns wrapped text and gives each reply one bullet', () => {
+  const rows = layout([
+    { role: 'assistant', text: 'First reply wraps at this width.' },
+    { role: 'assistant', text: 'Second reply.' },
+  ], 21);
+  assert.deepEqual(rows.map(row => [row.x, textOf(row)]), [
+    [1, '• First reply wraps'], [3, 'at this width.'], [0, ''], [1, '• Second reply.'],
+  ]);
 });
 
 test('wraps CJK, emoji, combining marks and long tokens to pane width', () => {
@@ -45,16 +56,24 @@ test('wraps CJK, emoji, combining marks and long tokens to pane width', () => {
 
 test('renders decision context, recommended options and warnings and attaches exact option actions', () => {
   const rows = layout([{ role: 'assistant', text: `First reply.\n\n${decision}\n\nExecute, Recap or Keep Chatting?` }], 70);
-  assert.equal(textOf(rows[0]), 'First reply.');
+  assert.equal(textOf(rows[0]), '• First reply.');
   assert.ok(rows.some(row => textOf(row).includes('This context stays in the box.')));
   assert.ok(rows.some(row => textOf(row).includes('Risk: More vertical space.')));
   const option = rows.find(row => row.action?.key === 'B');
-  assert.equal(option.spans[1].color, dracula.frame);
-  assert.match(textOf(option), /Recommended/);
+  assert.equal(option.spans[0].color, dracula.recommended);
+  assert.equal(textOf(option), 'B) Full view  ·  Recommended');
   assert.equal(option.action.id, 'D1');
+  assert.ok(rows.every(row => !/[╭╮╰╯│─]/.test(textOf(row))));
   assert.deepEqual(rows.filter(row => row.action?.type === 'closing').map(row => row.action.label), [
     'Execute', 'Recap', 'Keep Chatting',
   ]);
+});
+
+test('shows unframed permission choices and keeps their actions', () => {
+  const message = { role: 'approval', text: 'Run the check?', choices: [{ label: 'Allow once' }] };
+  const rows = layout([message], 40);
+  assert.deepEqual(rows.map(textOf), ['Run the check?', 'Allow once']);
+  assert.deepEqual(rows[1].action, { type: 'approval', message, index: 0 });
 });
 
 test('does not expose actions for an incomplete, duplicate, or nested decision fence', () => {
