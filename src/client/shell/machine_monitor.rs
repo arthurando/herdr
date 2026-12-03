@@ -31,6 +31,8 @@ struct Host {
     cpu_percent: Option<f64>,
     memory_used_bytes: Option<u64>,
     memory_total_bytes: Option<u64>,
+    disk_used_bytes: Option<u64>,
+    disk_total_bytes: Option<u64>,
     cpu_count: Option<u32>,
 }
 #[derive(Debug, Deserialize)]
@@ -62,6 +64,7 @@ enum Line {
     Bar(&'static str, Option<f64>),
     Rule,
     Detail(String),
+    Disk(Option<f64>, Option<u64>),
     Pair(String, String),
 }
 
@@ -258,14 +261,13 @@ impl MonitorPanel {
                 "RAM",
                 memory.map(|(used, total)| used as f64 / total as f64 * 100.0),
             ));
-            let gibibytes = |bytes: Option<u64>| {
-                bytes
-                    .map(|bytes| format!("{:.1}", bytes as f64 / 1_073_741_824.0))
-                    .unwrap_or_else(|| "?".into())
-            };
-            let used = gibibytes(memory.map(|(used, _)| used));
-            let total = gibibytes(total);
-            lines.push(Line::Detail(format!("{used} / {total} GiB")));
+            let disk_total = host.disk_total_bytes.filter(|total| *total > 0);
+            let disk_percent = host
+                .disk_used_bytes
+                .zip(disk_total)
+                .filter(|(used, total)| used <= total)
+                .map(|(used, total)| used as f64 / total as f64 * 100.0);
+            lines.push(Line::Disk(disk_percent, disk_total));
             let cores = host
                 .cpu_count
                 .filter(|n| *n > 0)
@@ -385,6 +387,29 @@ impl MonitorPanel {
     }
 }
 
+fn format_disk(percent: Option<f64>, total: Option<u64>, width: u16) -> String {
+    let usage = percent
+        .map(|value| format!("{value:.0}%"))
+        .unwrap_or_else(|| "?%".into());
+    let gigabytes = total.map(|bytes| bytes as f64 / 1_000_000_000.0);
+    let capacity = |precision| {
+        gigabytes
+            .map(|size| format!("{size:.precision$}"))
+            .unwrap_or_else(|| "?".into())
+    };
+    let full = format!("Disk {usage} used / {} GB", capacity(1));
+    if full.len() <= usize::from(width) {
+        return full;
+    }
+    let compact = format!("{usage}/{}GB", capacity(0));
+    let separator = if 5 + compact.len() <= usize::from(width) {
+        " "
+    } else {
+        ""
+    };
+    format!("Disk{separator}{compact}")
+}
+
 pub(super) fn render(
     buffer: &mut Buffer,
     area: Rect,
@@ -436,6 +461,10 @@ pub(super) fn render(
                 );
             }
             Line::Detail(text) => render::put_right_text(buffer, inner, y, text, muted),
+            Line::Disk(used, capacity) => {
+                let text = format_disk(*used, *capacity, inner.width);
+                render::put_right_text(buffer, inner, y, &text, muted);
+            }
             Line::Pair(label, value) => {
                 let room = inner.width.saturating_sub(value.chars().count() as u16 + 1);
                 render::put_text(
@@ -565,8 +594,10 @@ mod tests {
     fn monitor_known_hosts_and_null_values_never_become_zero() {
         let mut value = sample();
         value["hosts"][0]["cpu_percent"] = serde_json::Value::Null;
+        value["hosts"][0]["memory_used_bytes"] = serde_json::Value::Null;
         let panel = panel(value);
         assert!(panel.lines().contains(&Line::Bar("CPU", None)));
+        assert!(panel.lines().contains(&Line::Bar("RAM", None)));
         let text = texts(&panel);
         assert!(text.contains("VPS Helsinki"));
         assert!(text.contains("VPS Singapore"));
@@ -576,12 +607,13 @@ mod tests {
         assert!(text.contains("none active"));
     }
     #[test]
-    fn monitor_omen_and_vgn_render_ram_used_and_total_with_cpu_count() {
+    fn monitor_omen_and_vgn_render_ram_bars_disk_and_cpu_count() {
         let mut value = sample();
         let timestamp = value["generated_at"].clone();
         value["hosts"] = serde_json::json!([
             {"id":"omen","status":"ok","sampled_at":timestamp,"cpu_percent":27.0,
-             "memory_used_bytes":2147483648u64,"memory_total_bytes":8589934592u64,"cpu_count":32},
+             "memory_used_bytes":2147483648u64,"memory_total_bytes":8589934592u64,"cpu_count":32,
+             "disk_used_bytes":200000000000u64,"disk_total_bytes":500000000000u64},
             {"id":"vgn-cloud01","status":"ok","sampled_at":timestamp,"cpu_percent":44.0,
              "memory_used_bytes":4294967296u64,"memory_total_bytes":8589934592u64,"load1":1.25,"cpu_count":4},
         ]);
@@ -590,36 +622,39 @@ mod tests {
             Line::Text("Omen".into(), true),
             Line::Bar("CPU", Some(27.0)),
             Line::Bar("RAM", Some(25.0)),
-            Line::Detail("2.0 / 8.0 GiB".into()),
+            Line::Disk(Some(40.0), Some(500000000000)),
             Line::Detail("32 CPU".into()),
         ]));
         assert!(lines.windows(5).any(|rows| rows == [
             Line::Text("VPS VGN Hel".into(), true),
             Line::Bar("CPU", Some(44.0)),
             Line::Bar("RAM", Some(50.0)),
-            Line::Detail("4.0 / 8.0 GiB".into()),
+            Line::Disk(None, None),
             Line::Detail("4 CPU".into()),
         ]));
     }
     #[test]
-    fn monitor_memory_keeps_known_total_when_usage_is_unavailable() {
-        for (used, total, detail) in [
-            (None, Some(8589934592u64), "? / 8.0 GiB"),
-            (Some(8589934593u64), Some(8589934592), "? / 8.0 GiB"),
-            (Some(4294967296), None, "? / ? GiB"),
-            (Some(0), Some(0), "? / ? GiB"),
+    fn monitor_disk_keeps_known_total_when_usage_is_unavailable() {
+        for (used, total, capacity) in [
+            (None, Some(500000000000u64), Some(500000000000u64)),
+            (Some(500000000001u64), Some(500000000000), Some(500000000000)),
+            (Some(4294967296), None, None),
+            (Some(0), Some(0), None),
         ] {
             let mut value = sample();
-            value["hosts"][0]["memory_used_bytes"] = used.into();
-            value["hosts"][0]["memory_total_bytes"] = total.into();
-            value["hosts"][0]["cpu_count"] = serde_json::Value::Null;
-            let lines = panel(value).lines();
-            assert!(lines.windows(3).any(|rows| rows == [
-                Line::Bar("RAM", None),
-                Line::Detail(detail.into()),
-                Line::Detail("? CPU".into()),
-            ]));
+            value["hosts"][0]["disk_used_bytes"] = used.into();
+            value["hosts"][0]["disk_total_bytes"] = total.into();
+            assert!(panel(value).lines().contains(&Line::Disk(None, capacity)));
         }
+    }
+    #[test]
+    fn monitor_disk_details_fit_narrow_sidebars() {
+        let capacity = Some(477000000000);
+        assert_eq!(format_disk(Some(42.0), capacity, 30), "Disk 42% used / 477.0 GB");
+        assert_eq!(format_disk(Some(42.0), capacity, 15), "Disk 42%/477GB");
+        assert_eq!(format_disk(None, capacity, 15), "Disk ?%/477GB");
+        assert_eq!(format_disk(None, None, 15), "Disk ?%/?GB");
+        assert_eq!(format_disk(Some(100.0), Some(1000000000000), 15), "Disk100%/1000GB");
     }
     #[test]
     fn monitor_stale_and_failed_sources_suppress_healthy_bars() {
