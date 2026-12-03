@@ -1,7 +1,6 @@
 export const dracula = Object.freeze({
-  background: '#282a36',
   text: '#f8f8f2',
-  frame: '#50fa7b',
+  recommended: '#50fa7b',
   user: '#bd93f9',
   muted: '#b7bad0',
   warning: '#ffb86c',
@@ -159,24 +158,8 @@ export function choose(draft, id, key) {
 const ink = (text, color, bold = false) => ({ text, color, bold });
 const row = (x, spans, action) => ({ x, spans, action });
 
-function frame({ rows, width, x, border, time }) {
-  const top = time ? `─ ${time} ${'─'.repeat(width - time.length - 5)}` : '─'.repeat(width - 2);
-  return [
-    row(x, [ink(`╭${top}╮`, border)]),
-    ...rows.map(line => {
-      const used = cellWidth(line.span.text);
-      return row(
-        x,
-        [ink('│ ', border), line.span, ink(' '.repeat(width - 3 - used) + '│', border)],
-        line.action,
-      );
-    }),
-    row(x, [ink(`╰${'─'.repeat(width - 2)}╯`, border)]),
-  ];
-}
-
-function boxText(text, color, width, bold, action) {
-  return wrap(text, width - 4).map(line => ({ span: ink(line, color, bold), action }));
+function textRows(text, color, width, x, bold, action) {
+  return wrap(text, width).map(line => row(x, [ink(line, color, bold)], action));
 }
 
 export function layout(messages, columns) {
@@ -187,62 +170,61 @@ export function layout(messages, columns) {
     if (width < 8) {
       rows.push(...wrap(body, width).map(line => row(0, [ink(line, dracula.text)])));
     } else if (message.role === 'user') {
-      const max = Math.max(8, Math.floor(width * 0.75));
-      const lines = wrap(body, max - 4);
-      const widthNeeded = lines.reduce(
-        (size, line) => Math.max(size, cellWidth(line) + 4),
-        Math.max(8, (message.time?.length ?? 0) + 5),
-      );
-      const size = Math.min(max, widthNeeded);
-      rows.push(...frame({
-        width: size,
-        x: columns - size - 1,
-        border: dracula.frame,
-        time: message.time && message.time.length + 5 <= size ? message.time : '',
-        rows: lines.map(line => ({ span: ink(line, dracula.user) })),
-      }));
+      const lines = wrap(body, Math.max(8, Math.floor(width * 0.75)));
+      const longest = lines.reduce((size, line) => Math.max(size, cellWidth(line)), 0);
+      const x = columns - 1 - longest;
+      const time = clip(safeText(message.time), width);
+      if (time) rows.push(row(columns - 1 - cellWidth(time), [ink(time, dracula.muted)]));
+      rows.push(...lines.map(line => row(x, [ink(line, dracula.user)])));
     } else if (message.role === 'approval') {
-      const actionRows = message.choices.flatMap((option, index) => boxText(
-        `[ ${safeText(option.label).replace(/\n/g, ' ')} ]`, dracula.warning, width, true,
+      rows.push(...textRows(body, dracula.warning, width, 1, true));
+      rows.push(...message.choices.flatMap((option, index) => textRows(
+        safeText(option.label).replace(/\n/g, ' '), dracula.user, width - 2, 3, true,
         { type: 'approval', message, index },
-      ));
-      rows.push(...frame({
-        width, x: 1, border: dracula.warning,
-        rows: [...boxText(body, dracula.text, width), ...actionRows],
-      }));
+      )));
     } else if (message.role === 'error') {
       rows.push(...wrap(body, width).map(line => row(1, [ink(line, dracula.error)])));
     } else {
       const parts = parseReply(body);
       const hasDecision = parts.some(part => part.kind === 'decision');
+      let showBullet = true;
+      const appendReply = (text, color, bold) => {
+        const lines = textRows(text, color, width - 2, 3, bold);
+        if (showBullet) {
+          const first = lines.shift();
+          rows.push(row(1, [ink('• ', dracula.muted), ...first.spans]));
+          showBullet = false;
+        }
+        rows.push(...lines);
+      };
       for (const [index, part] of parts.entries()) {
+        if (index) rows.push(row(0, []));
         if (part.kind === 'text') {
           const content = part.text.trim();
           const closing = hasDecision && index === parts.length - 1 &&
             /(?:^|\n)(Execute(?:, Recap)? or Keep Chatting)\?$/.exec(content);
           const prose = closing ? content.slice(0, closing.index).trimEnd() : content;
-          if (prose) rows.push(...wrap(prose, width).map(line => row(1, [ink(line, dracula.text)])));
+          if (prose) appendReply(prose, dracula.text);
           if (closing) {
             for (const label of closing[1].split(/, | or /)) {
               const action = { type: 'closing', message, label };
-              rows.push(...wrap(`[ ${label} ]`, width).map(line => row(1, [ink(line, dracula.user, true)], action)));
+              rows.push(...textRows(label, dracula.user, width - 2, 3, true, action));
             }
           }
           continue;
         }
         const number = part.id.slice(1).slice(-2);
-        const border = dracula.decision[(Number(number) + 3) % 4];
-        const pieces = [
-          ...boxText(`${part.id}  ${part.question}`, border, width, true),
-          ...part.context.flatMap(line => boxText(line, dracula.text, width)),
-          ...part.options.flatMap(option => boxText(
-            `[ ${option.key} ] ${option.label}${option.recommended ? '  ·  Recommended' : ''}`,
-            option.recommended ? dracula.frame : dracula.text, width, option.recommended,
+        const heading = dracula.decision[(Number(number) + 3) % 4];
+        appendReply(`${part.id}  ${part.question}`, heading, true);
+        rows.push(
+          ...part.context.flatMap(line => textRows(line, dracula.text, width - 2, 3)),
+          ...part.options.flatMap(option => textRows(
+            `${option.key}) ${option.label}${option.recommended ? '  ·  Recommended' : ''}`,
+            option.recommended ? dracula.recommended : dracula.text, width - 2, 3, option.recommended,
             { type: 'decision', message, part: index, id: part.id, key: option.key },
           )),
-          ...part.risks.flatMap(line => boxText(`Risk: ${line}`, dracula.warning, width)),
-        ];
-        rows.push(...frame({ width, x: 1, border, rows: pieces }));
+          ...part.risks.flatMap(line => textRows(`Risk: ${line}`, dracula.warning, width - 2, 3)),
+        );
       }
     }
     if (rows.length && rows.at(-1).spans.length) rows.push(row(0, []));

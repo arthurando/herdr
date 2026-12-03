@@ -7,9 +7,9 @@ const [provider, directoryFlag, directory, extra] = process.argv.slice(2);
 const demo = provider === '--demo';
 
 const cursorAt = (x, y) => `\x1b[${y + 1};${x + 1}H`;
-const color = (hex, background = false) => {
+const color = hex => {
   const components = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16));
-  return `\x1b[${background ? 48 : 38};2;${components.join(';')}m`;
+  return `\x1b[38;2;${components.join(';')}m`;
 };
 const reset = '\x1b[0m';
 const openTerminal = '\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[?2004h';
@@ -114,7 +114,7 @@ async function chat(provider, cwd) {
     visible = lines.slice(lastStart, lastStart + transcriptSize);
     top = 1 + Math.max(0, transcriptSize - visible.length);
 
-    let screen = '\x1b[?25l' + reset + color(dracula.background, true) + '\x1b[H\x1b[2J';
+    let screen = '\x1b[?25l' + reset + '\x1b[H\x1b[2J';
     const put = (x, y, text, shade) => {
       if (x >= columns || y >= height || y < 0) return '';
       return cursorAt(x, y) + color(shade) + clip(text, columns - x - Number(y === height - 1));
