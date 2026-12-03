@@ -163,6 +163,18 @@ function textRows(text, color, width, x, bold, action) {
   return wrap(text, width).map(line => row(x, [ink(line, color, bold)], action));
 }
 
+function frameRows(content, width, x, color, top = '─'.repeat(width - 2)) {
+  return [
+    row(x, [ink(`╭${top}╮`, color)]),
+    ...content.map(({ spans, action }) => {
+      const used = spans.reduce((size, span) => size + cellWidth(span.text), 0);
+      const padding = ' '.repeat(width - 3 - used);
+      return row(x, [ink('│ ', color), ...spans, ink(`${padding}│`, color)], action);
+    }),
+    row(x, [ink(`╰${'─'.repeat(width - 2)}╯`, color)]),
+  ];
+}
+
 export function layout(messages, columns) {
   const width = Math.max(1, columns - 2);
   const rows = [];
@@ -181,14 +193,8 @@ export function layout(messages, columns) {
       const top = time && timeWidth + 5 <= size
         ? `─ ${time} ${'─'.repeat(size - timeWidth - 5)}`
         : '─'.repeat(size - 2);
-      rows.push(row(x, [ink(`╭${top}╮`, dracula.userFrame)]));
-      for (const line of lines) {
-        const padding = ' '.repeat(size - 3 - cellWidth(line));
-        rows.push(row(x, [
-          ink('│ ', dracula.userFrame), ink(line, dracula.user), ink(`${padding}│`, dracula.userFrame),
-        ]));
-      }
-      rows.push(row(x, [ink(`╰${'─'.repeat(size - 2)}╯`, dracula.userFrame)]));
+      const content = lines.map(line => row(x, [ink(line, dracula.user)]));
+      rows.push(...frameRows(content, size, x, dracula.userFrame, top));
     } else if (message.role === 'approval') {
       rows.push(...textRows(body, dracula.warning, width, 1, true));
       rows.push(...message.choices.flatMap((option, index) => textRows(
@@ -205,8 +211,7 @@ export function layout(messages, columns) {
       const replyWidth = width - indent;
       const replyX = 1 + indent;
       let showBullet = true;
-      const appendReply = (text, color, bold) => {
-        const lines = textRows(text, color, replyWidth, replyX, bold);
+      const appendReply = lines => {
         if (showBullet) {
           const first = lines.shift();
           rows.push(row(1, [ink(bullet, dracula.user), ...first.spans]));
@@ -221,7 +226,7 @@ export function layout(messages, columns) {
           const closing = hasDecision && index === parts.length - 1 &&
             /(?:^|\n)(Execute(?:, Recap)? or Keep Chatting)\?$/.exec(content);
           const prose = closing ? content.slice(0, closing.index).trimEnd() : content;
-          if (prose) appendReply(prose, dracula.text);
+          if (prose) appendReply(textRows(prose, dracula.text, replyWidth, replyX));
           if (closing) {
             for (const label of closing[1].split(/, | or /)) {
               const action = { type: 'closing', message, label };
@@ -231,17 +236,19 @@ export function layout(messages, columns) {
           continue;
         }
         const number = part.id.slice(1).slice(-2);
-        const heading = dracula.decision[(Number(number) + 3) % 4];
-        appendReply(`${part.id}  ${part.question}`, heading, true);
-        rows.push(
-          ...part.context.flatMap(line => textRows(line, dracula.text, replyWidth, replyX)),
+        const color = dracula.decision[(Number(number) + 3) % 4];
+        const contentWidth = replyWidth - 4;
+        const content = [
+          ...textRows(`${part.id}  ${part.question}`, color, contentWidth, replyX, true),
+          ...part.context.flatMap(line => textRows(line, color, contentWidth, replyX)),
           ...part.options.flatMap(option => textRows(
             `${option.key}) ${option.label}${option.recommended ? '  ·  Recommended' : ''}`,
-            option.recommended ? dracula.recommended : dracula.text, replyWidth, replyX, option.recommended,
+            option.recommended ? dracula.recommended : color, contentWidth, replyX, option.recommended,
             { type: 'decision', message, part: index, id: part.id, key: option.key },
           )),
-          ...part.risks.flatMap(line => textRows(`Risk: ${line}`, dracula.warning, replyWidth, replyX)),
-        );
+          ...part.risks.flatMap(line => textRows(`Risk: ${line}`, dracula.warning, contentWidth, replyX)),
+        ];
+        appendReply(frameRows(content, replyWidth, replyX, color));
       }
     }
     if (rows.length && rows.at(-1).spans.length) rows.push(row(0, []));

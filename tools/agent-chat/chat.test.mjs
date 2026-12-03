@@ -63,13 +63,28 @@ test('renders decision context, recommended options and warnings and attaches ex
   assert.ok(rows.some(row => textOf(row).includes('This context stays in the box.')));
   assert.ok(rows.some(row => textOf(row).includes('Risk: More vertical space.')));
   const option = rows.find(row => row.action?.key === 'B');
-  assert.equal(option.spans[0].color, dracula.recommended);
-  assert.equal(textOf(option), 'B) Full view  ·  Recommended');
+  assert.equal(option.spans[0].text, '│ ');
+  assert.equal(option.spans[1].color, dracula.recommended);
+  assert.equal(option.spans[1].text, 'B) Full view  ·  Recommended');
   assert.equal(option.action.id, 'D1');
-  assert.ok(rows.every(row => !/[╭╮╰╯│─]/.test(textOf(row))));
+  assert.equal(rows.filter(row => textOf(row).startsWith('╭')).length, 1);
   assert.deepEqual(rows.filter(row => row.action?.type === 'closing').map(row => row.action.label), [
     'Execute', 'Recap', 'Keep Chatting',
   ]);
+});
+
+test('frames each decision in its own colour and preserves its option and risk styles', () => {
+  const second = decision.replace('D1 Which layout?', 'D2 When should we start?');
+  const message = { role: 'assistant', text: `${decision}\n\n${second}` };
+  const rows = layout([message], 70);
+  const frames = rows.flatMap(row => row.spans.filter(span => span.text.startsWith('╭')));
+  assert.deepEqual(frames.map(span => span.color), dracula.decision.slice(0, 2));
+  assert.equal(rows[0].spans[0].text, '● ');
+  const option = rows.find(row => row.action?.id === 'D2' && row.action.key === 'A');
+  assert.equal(option.spans[1].color, frames[1].color);
+  assert.equal(option.spans[1].text, 'A) Compact view');
+  assert.deepEqual(option.action, { type: 'decision', message, part: 1, id: 'D2', key: 'A' });
+  assert.ok(rows.some(row => row.spans.some(span => span.text.startsWith('Risk:') && span.color === dracula.warning)));
 });
 
 test('shows unframed permission choices and keeps their actions', () => {
