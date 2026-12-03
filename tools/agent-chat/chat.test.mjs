@@ -15,18 +15,21 @@ const decision = [
 
 const textOf = row => row.spans.map(span => span.text).join('');
 
-test('shows the unframed user prompt on the right and a reply bullet on the left', () => {
+test('frames the user prompt on the right and shows a reply bullet on the left', () => {
   const columns = 70;
   const rows = layout([
     { role: 'user', text: 'Show the pane.', time: '15:41' },
     { role: 'assistant', text: 'Here is the pane.' },
   ], columns);
-  assert.equal(textOf(rows[0]), '15:41');
-  assert.equal(textOf(rows[1]), 'Show the pane.');
-  assert.equal(rows[1].x + cellWidth(textOf(rows[1])), columns - 1);
-  assert.equal(rows[1].spans[0].color, '#bd93f9');
+  assert.match(textOf(rows[0]), /^╭─ 15:41 ─+╮$/);
+  assert.equal(textOf(rows[1]), '│ Show the pane. │');
+  assert.match(textOf(rows[2]), /^╰─+╯$/);
+  assert.ok(rows.slice(0, 3).every(row => row.x + cellWidth(textOf(row)) === columns - 1));
+  assert.equal(rows[0].spans[0].color, '#50fa7b');
+  assert.equal(rows[1].spans[1].color, '#bd93f9');
   assert.equal(rows.at(-1).x, 1);
-  assert.equal(textOf(rows.at(-1)), '• Here is the pane.');
+  assert.equal(textOf(rows.at(-1)), '● Here is the pane.');
+  assert.equal(rows.at(-1).spans[0].color, '#bd93f9');
   assert.equal(rows.at(-1).spans[1].color, '#f8f8f2');
 });
 
@@ -36,7 +39,7 @@ test('aligns wrapped text and gives each reply one bullet', () => {
     { role: 'assistant', text: 'Second reply.' },
   ], 21);
   assert.deepEqual(rows.map(row => [row.x, textOf(row)]), [
-    [1, '• First reply wraps'], [3, 'at this width.'], [0, ''], [1, '• Second reply.'],
+    [1, '● First reply wraps'], [3, 'at this width.'], [0, ''], [1, '● Second reply.'],
   ]);
 });
 
@@ -56,7 +59,7 @@ test('wraps CJK, emoji, combining marks and long tokens to pane width', () => {
 
 test('renders decision context, recommended options and warnings and attaches exact option actions', () => {
   const rows = layout([{ role: 'assistant', text: `First reply.\n\n${decision}\n\nExecute, Recap or Keep Chatting?` }], 70);
-  assert.equal(textOf(rows[0]), '• First reply.');
+  assert.equal(textOf(rows[0]), '● First reply.');
   assert.ok(rows.some(row => textOf(row).includes('This context stays in the box.')));
   assert.ok(rows.some(row => textOf(row).includes('Risk: More vertical space.')));
   const option = rows.find(row => row.action?.key === 'B');
